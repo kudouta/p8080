@@ -19,7 +19,7 @@
 C:\>p8080
 usage: p8080 [-h] {disasm,walk,asm} ...
 
-Intel 8080 assembler & disassembler v0.1.0
+Intel 8080 assembler & disassembler v0.1.1
 
 positional arguments:
   {disasm,walk,asm}
