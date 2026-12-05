@@ -33,7 +33,7 @@ For the details of the syntax, see [Assembly language](guide/language.md) (in Ja
 
 ## About this repository
 
-This repository is a **snapshot** of the public part of the author's working repository, with one commit per release. It does not include the development history, the tests, or the development documents. Each release has a tag such as `v0.1.0`.
+This repository is a **snapshot** of the public part of the author's working repository, with one commit per release. It does not include the development history or the development documents. Tests are being added step by step, starting with those that do not use real ROMs (`tests/`). Each release has a tag such as `v0.1.0`.
 
 **No support is provided.** Issues are open, but a reply or a fix is not guaranteed. This is one person's tool, made available in a usable form. Use and modify it freely under the MIT License. If you need something fixed, fork it.
 
