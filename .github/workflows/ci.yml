@@ -34,10 +34,12 @@ jobs:
       UV_PYTHON: ${{ matrix.python-version }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        # setup-uv no longer publishes major-only tags (such as @v10) since v8,
+        # so pin the full version (updated from v5 on 2026-12-06).
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: uv sync --dev
