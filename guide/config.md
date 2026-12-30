@@ -273,19 +273,19 @@ RAM・I/O のように**逆アセンブル範囲の外**にあるアドレスに
 
 ```python
 equ = {
-    0x8000: "MirrorRam",
+    0x8000: "ScratchRam",
     0xE000: {"r": "KeyIn", "w": "IntEnable"},   # 読みと書きで役割が違う
     0xE001: {"w": "SndVolume"},                 # 書き専用
 }
 ```
 
 ```asm
-MirrorRam: EQU 0x8000
-KeyIn:     EQU 0xE000
-IntEnable: EQU 0xE000
+ScratchRam: EQU 0x8000
+KeyIn:      EQU 0xE000
+IntEnable:  EQU 0xE000
 
     org 0x0000
-    LXI  H, MirrorRam        ; 裸の名前（L_8000@ は付かない）
+    LXI  H, ScratchRam       ; 裸の名前（L_8000@ は付かない）
     LDA  KeyIn               ; 読みなので KeyIn
     STA  IntEnable           ; 書きなので IntEnable
 ```
@@ -336,7 +336,7 @@ equ = {
 
 ```asm
 KeyIn:     EQU 0xE000
-IntEnable: EQU 0xE000
+IntEnable:  EQU 0xE000
 
     org 0x0000
     LXI  H, IntEnable        ; 即値なので imm
@@ -372,7 +372,7 @@ L_8000: EQU 0x8000
 comments = {
     0x0120: "曲番号 3",                                               # 行末に出す
     0x0200: {"block": "サウンドドライバ\n毎フレーム割り込みから呼ぶ"},  # 行の前に出す
-    0x0340: {"line": "効果音 1", "block": "爆発音"},                    # 両方
+    0x0350: {"line": "効果音 1", "block": "爆発音"},                    # 両方
 }
 ```
 

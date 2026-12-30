@@ -2,6 +2,7 @@
 
 
 from p8080 import _directives, _encoder, _preprocess, _tokenizer, i8080
+from p8080._util import check_fits_in_64k as _check_fits_in_64k
 from p8080._util import format_location as _format_location
 
 
@@ -130,8 +131,6 @@ class Asm:
         out = []
         i = 0
         for pos, row in consumed:
-            # END 疑似命令で asm が切り詰められている場合は末尾までで止める
-            pos = min(pos, len(asm))
             out.extend(asm[i:pos])
             out.append(row)
             i = pos
@@ -301,37 +300,35 @@ class Asm:
                 "opcode": [int, ...]  生成されたオペコードバイト列
                 "fixups": [{"offset": int, "size": int, "type": str, "src": dict}, ...]
                           Pass 2でアドレス解決が必要なバイト位置の情報
+
+        Raises:
+            ValueError: 符号化できない行がある、または 0xFFFF を超えてバイトを置く場合。
         """
         current_offset = 0
-        last_base = None
+        org_positions = self.preprocessor.org_positions()
 
         # 未定義シンボルの判定に使う。表は pass0 の時点で全シンボルを
         # 持っているので、Pass 1 用にセットを作り直す必要はない。
         self.encoder.defined_labels = self.symbols
 
-        for item in asm:
-            # ベースアドレスが変わった場合 (ORGなど)
-            if item["base"] != last_base:
+        for position, item in enumerate(asm):
+            # base の変化では判定しない。直前と同じアドレスの ORG を見落とすため。
+            if position in org_positions:
                 current_offset = 0
-                last_base = item["base"]
 
             # asm行
             if item.get("asm") is not None:
-                # $ が正しく解決できるよう全ディレクティブ/命令の処理前に base/offset を確定
-                item["base"] = last_base
+                # $ が正しく解決できるよう全ディレクティブ/命令の処理前に offset を確定
                 item["offset"] = current_offset
 
-                # END 疑似命令: 以降の行を無視してアセンブル終了
-                if item["asm"][0].lower() == "end":
-                    del asm[asm.index(item) :]
-                    break
-
-                current_offset += self._encode_line(item)
+                size = self._encode_line(item)
+                _check_fits_in_64k(item, size)
+                current_offset += size
 
             # label行
             elif item.get("label") is not None:
                 # アドレス確定してシンボル表へ書き戻す
-                self.symbols.set_address(item["label"], last_base + current_offset)
+                self.symbols.set_address(item["label"], item["base"] + current_offset)
                 # ラベルのオフセット更新
                 item.update({"offset": current_offset})
 
@@ -427,6 +424,7 @@ class Asm:
                 address_map,
                 p["line"],
                 current_address=current_address,
+                file_name=p.get("file"),
             )
 
             if address is None:

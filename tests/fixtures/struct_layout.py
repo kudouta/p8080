@@ -1,37 +1,36 @@
 #!/usr/bin/env python3
 
-"""テスト用フィクスチャ: 構造体レイアウトを Python 側で定義する例。
+"""テスト用のフィクスチャ: 構造体レイアウトを Python で定義する例。
 
-p8080 は `INCLUDE` や `MACRO` を実装せず、その種の生成は Python 側で書く方針を
-取っている。この `Struct` はその方針に沿って **RAM レイアウトを Python で定義し、
-`EQU` 行として `assemble_chunks()` に渡す**書き方の実例。
+p8080 は `INCLUDE` や `MACRO` を実装せず、それらで行うような生成は Python 側で書く
+方針を取っている。この `Struct` は、その方針に沿って **構造体レイアウト（RAM 上の
+データの並び）を Python で定義し、`EQU` 行として `assemble_chunks()` に渡す**書き方の例。
 
-pz80 の構造体レイアウトの手法を 8080 に当てたもの。ここに置いているのは
-文書内のコードは実行されず腐るためで、**テストから叩いて回帰にする**のが目的。
+文書の中のコードは実行されないので、古くなって実態と合わなくなりやすい。この例を
+テストの側に置いたのは、**テストで実行して回帰を防ぐ**ためである。
 
-特にトークナイザの挙動 2 つに依存している。
+この書き方は、トークナイザ（ソースをトークンに分ける処理）の 2 つの挙動に依存している。
 
 * `SYMBOL.member` の `.` が識別子の一部として残ること
 * `SYMBOL[2].member` の `[` `]` が区切り文字でないこと
 
-どちらも `_tokenizer.SINGLE_CHAR_TOKENS` に含まれないことで成り立っており、
-意図的な設計というより**副作用として得られている**。区切り文字を増やすときに
-壊れうるので、ここで固定する。
+どちらも、これらの文字が区切り文字（`_tokenizer.SINGLE_CHAR_TOKENS`）に入っていない
+ことによる挙動で、意図して設計したものではない。区切り文字を増やすと壊れる可能性が
+あるため、このテストで保証する。
 """
 
 BYTE, WORD = 1, 2
 
 
 class Struct:
-    """構造体レイアウト。`EQU` 行の生成と Python 側からの参照を両方担う。
+    """構造体レイアウト。`EQU` 行の生成と、Python 側からの参照の両方を受け持つ。
 
-    メンバのサイズには `BYTE` / `WORD` のほか `Struct` 自身を書けるため、
-    入れ子にできる。
+    メンバの型には `BYTE` / `WORD` のほか `Struct` も指定できるため、入れ子にできる。
 
     Args:
-        name (str): 構造体名。生成するシンボルの接頭辞になる。
-        members (list): `[(メンバ名, サイズ or Struct), ...]`。定義順に並べる。
-        base (int, optional): 先頭アドレス。`None` ならオフセットのみを生成する。
+        name (str): 構造体の名前。生成するシンボルの先頭に付く。
+        members (list): `[(メンバ名, サイズか Struct), ...]`。定義順に並べる。
+        base (int | None): 先頭アドレス。`None` ならオフセットだけを生成する。
         count (int): 配列の要素数。
 
     Attributes:
@@ -39,7 +38,7 @@ class Struct:
     """
 
     def __init__(self, name, members, base=None, count=1):
-        """Struct を初期化し、メンバのオフセットと大きさを求めます。"""
+        """Struct を初期化し、メンバのオフセットと `sizeof` を求めます。"""
         self.name = name
         self.members = members
         self.base = base
@@ -68,10 +67,10 @@ class Struct:
         return offset
 
     def paths(self, prefix=""):
-        """入れ子を展開したメンバパスを定義順に列挙します。
+        """入れ子を展開したメンバのパスを、定義順に列挙します。
 
         Args:
-            prefix (str): 再帰用の接頭辞。呼び出し側では指定しない。
+            prefix (str): 再帰で使う、パスの先頭の部分。呼び出し側では指定しない。
 
         Yields:
             str: `"pos.x"` のようなパス。
@@ -92,8 +91,8 @@ class Struct:
             NAME.<path>.ofs     先頭からのオフセット
             NAME[i].<path>      i 番目の要素のメンバの絶対アドレス
 
-        添字なしの `NAME` / `NAME.<path>` は 0 番目の別名として併せて出す。
-        要素が 1 個のときに `NAME[0]` と書かせないため。
+        添字なしの `NAME` / `NAME.<path>` も、0 番目の要素を指すシンボルとして生成する。
+        要素が 1 個のときに `NAME[0]` と書かなくて済むようにするためである。
 
         Returns:
             list[str]: `EQU` 行のリスト。`base` が `None` ならオフセットのみ。
@@ -107,7 +106,7 @@ class Struct:
 
         for index in range(self.count):
             addr = self.base + index * self.sizeof
-            # 0 番目だけは添字なしの別名も出す
+            # 0 番目だけは、添字なしのシンボルも生成する
             prefixes = [f"{self.name}[{index}]"]
             if index == 0:
                 prefixes.append(self.name)
@@ -118,7 +117,7 @@ class Struct:
         return lines
 
     def data(self, values):
-        """ROM 内に構造体インスタンスを配置する `DB` / `DW` 行を返します。
+        """ROM の中に構造体のデータを置く `DB` / `DW` 行を返します。
 
         Args:
             values (dict): メンバ名 -> 値。入れ子は辞書を入れ子にする。
@@ -138,7 +137,7 @@ class Struct:
 
 # --- このフィクスチャで使うレイアウト -------------------------------------
 #
-# 「タスク制御ブロックの配列」を題材にする。値も名前もすべて自作。
+# 「タスク制御ブロックの配列」を題材にする。値も名前も、実在の ROM から取ったものではない。
 
 POINT = Struct("POINT", [("x", WORD), ("y", WORD)])
 

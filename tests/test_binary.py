@@ -132,7 +132,7 @@ class TestWriteChunks(unittest.TestCase):
             os.remove(path)
 
     def test_roundtrip_single(self):
-        """read_chunks → write_chunks → read_chunks で元データと一致する"""
+        """read_chunks で読み、write_chunks で書き出し、read_chunks で読み直すと、元のデータと一致する。"""
         fd, src = tempfile.mkstemp(suffix=".bin")
         os.close(fd)
         dst = self._tmp_path()
@@ -149,7 +149,7 @@ class TestWriteChunks(unittest.TestCase):
             os.remove(dst)
 
     def test_multiple_files_split(self):
-        """combined image を範囲指定で分割書き出し"""
+        """1 つにまとめたバイト列を、範囲を指定して複数のファイルに分けて書き出せる。"""
         p1 = self._tmp_path()
         p2 = self._tmp_path()
         data = [0x11, 0x22, 0x33, 0x44]
@@ -164,7 +164,7 @@ class TestWriteChunks(unittest.TestCase):
             os.remove(p2)
 
     def test_roundtrip_multiple(self):
-        """read_chunks (複数) → 加工 → write_chunks → read_chunks で一致する"""
+        """複数のファイルを read_chunks で読み、1 バイト書き換えて write_chunks で書き出し、読み直すと一致する。"""
         fd1, src1 = tempfile.mkstemp(suffix=".bin")
         fd2, src2 = tempfile.mkstemp(suffix=".bin")
         dst1 = self._tmp_path()

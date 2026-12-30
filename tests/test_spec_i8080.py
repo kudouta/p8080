@@ -1,22 +1,25 @@
-"""仕様準拠検証: Intel 8080 の全命令（0x00-0xFF）。
+"""命令表を一次仕様と突き合わせる: Intel 8080 の全 opcode（0x00〜0xFF）。
 
-pz80 の仕様準拠検証（命令表を一次仕様と突き合わせる独立検証）を 8080 に当てたもの。
+SUT（p8080 の命令表）と仕様モデルの定義は、`spec_support.py` の冒頭にある。
 
-**独立性の担保**: SPEC_ROWS は Intel 8080 Microcomputer Systems User's Manual
-（1975-09）p.4-15 "Summary of Processor Instructions" の表を **1 行ずつ書き写した**
-もので、YAML（被検証物）を参照していない。命令表の YAML を作ったときの生成器は
-DDD/SSS・RP・CCC の規則をループで展開していたが、こちらは表の行をビット列のまま
-持つ。条件コードの割り当て（JNZ が 11000010 など）も行ごとに書き写してあるので、
-生成器の規則の誤りはここで食い違いとして現れる。
+**独立性について**: SPEC_ROWS は Intel 8080 Microcomputer Systems User's Manual
+（1975-09、以下 Manual）p.4-15 "Summary of Processor Instructions" の表（以下 Manual の
+表）を **1 行ずつ書き写した** もので、YAML を見ずに、一次仕様だけから作成している。
+命令表の YAML は、作ったときにスクリプトで生成した。そのスクリプトは、レジスタや
+条件のビットの割り当てをループで展開していた。SPEC_ROWS は、Manual の表の行を
+ビット列のまま持つ。条件の割り当て（JNZ が 11000010 など）も行ごとに書き写してあるので、
+生成したときの割り当てに誤りがあれば、このテストの比較で食い違いとして現れる。
 
-表の NOTES: DDD / SSS は 000 B, 001 C, 010 D, 011 E, 100 H, 101 L, 110 Memory, 111 A。
-RST の AAA は番号（0〜7）。
+Manual の表の NOTES: DDD / SSS は 000 B, 001 C, 010 D, 011 E, 100 H, 101 L,
+110 Memory, 111 A。110 の M は、HL が指すメモリを表すオペランド。RST の AAA は
+番号（0〜7）。
 
-命令長は表に無いので、各命令の説明（User's Manual 4 章）のオペランドから決める。
-data（8 ビット）/ port は 2 バイト、data16 / addr は 3 バイト。
+命令長は Manual の表に無いので、各命令の説明（Manual 4 章）のオペランドから決める。
+data（8 ビット）か port を持つ命令は 2 バイト、data16 か addr を持つ命令は 3 バイト。
 
-`flow`（制御の流れ）と `access`（16 ビットオペランドの向き）の期待値も、表の
-Description 欄の言葉から書く（"Jump unconditional" / "Store A direct" など）。
+`flow`（制御の流れ）と `access`（16 ビットオペランドの扱い。読み・書き・即値）の期待値も、
+Manual の表の Description 欄（説明欄）の言葉から書く（"Jump unconditional" /
+"Store A direct" など）。
 """
 
 import itertools
@@ -27,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from spec_support import diff, load_entries, normalize_entry  # noqa: E402
 
-# DDD / SSS（NOTES の定義）。110 はメモリ（Intel 表記では M）
+# DDD / SSS（NOTES の定義）。110 は M（HL が指すメモリ）
 REGISTER_BITS = {
     "000": "b",
     "001": "c",
@@ -39,9 +42,9 @@ REGISTER_BITS = {
     "111": "a",
 }
 
-# (ニーモニックの書式, ビット列, 命令長, flow, access)
+# (正準表記の書式, ビット列, 命令長, flow, access)
 #
-# 書式の {d} / {s} は DDD / SSS のレジスタ、{a} は RST の番号。
+# 書式の {d} / {s} は DDD / SSS のレジスタ名または m、{a} は RST の番号。
 # n は 8 ビット即値・ポート番号、nn は 16 ビット即値・アドレス。
 # flow / access は Description 欄から:
 #   "Jump unconditional" -> jump、"Jump on ..." -> jump-cc、
@@ -50,7 +53,7 @@ REGISTER_BITS = {
 #   "H & L to program counter" -> jump-indirect、"Restart" -> rst、
 #   "Load ... direct" -> r、"Store ... direct" -> w、"Load immediate ..." -> imm
 SPEC_ROWS = [
-    # --- 左の列 ----------------------------------------------------------------
+    # --- Manual の表の左半分（表は左右 2 段に組んである） -----------------------------
     ("mov {d}, {s}", "01DDDSSS", 1, None, None),  # MOV r1,r2 / MOV M,r / MOV r,M
     ("hlt", "01110110", 1, None, None),
     ("mvi {d}, n", "00DDD110", 2, None, None),  # MVI r / MVI M
@@ -97,7 +100,7 @@ SPEC_ROWS = [
     ("ret", "11001001", 1, "return", None),
     ("rc", "11011000", 1, "return-cc", None),
     ("rnc", "11010000", 1, "return-cc", None),
-    # --- 右の列 ----------------------------------------------------------------
+    # --- Manual の表の右半分 ----------------------------------------------------------
     ("rz", "11001000", 1, "return-cc", None),
     ("rnz", "11000000", 1, "return-cc", None),
     ("rp", "11110000", 1, "return-cc", None),
@@ -152,20 +155,20 @@ SPEC_ROWS = [
     ("nop", "00000000", 1, None, None),
 ]
 
-# 表に行の無いオペコード。公式命令の別名で、8085 では別の命令になる。
-# p8080 は収録しない。
-UNDEFINED = {0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0xCB, 0xD9, 0xDD, 0xED, 0xFD}
+# Manual の表に行の無い opcode。8080 では対応する公式命令と同じ動作をする非公式命令で、
+# 8085 では同じ opcode が別の命令として解釈される。p8080 の命令表には入れていない。
+UNDOCUMENTED = {0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0xCB, 0xD9, 0xDD, 0xED, 0xFD}
 
 
 def expand_row(pattern, bits):
-    """表の 1 行を {オペコード: ニーモニック} に展開する。
+    """Manual の表の 1 行を {opcode: 正準表記} に展開する。
 
-    DDD / SSS はレジスタ、AAA は RST の番号へ置き換える。MOV M,M は表に無い
-    （その位置は HLT）ので出さない。
+    DDD / SSS はレジスタ名または M へ、AAA は RST の番号へ置き換える。MOV M,M は
+    Manual の表に無い（その opcode は HLT）ので出さない。
 
     Args:
-        pattern (str): ニーモニックの書式。例: "mov {d}, {s}"
-        bits (str): 表のビット列。例: "01DDDSSS"
+        pattern (str): 正準表記の書式。例: "mov {d}, {s}"
+        bits (str): Manual の表のビット列。例: "01DDDSSS"
 
     Returns:
         dict: 例: {0x40: "mov b, b", 0x41: "mov b, c", ...}
@@ -174,7 +177,7 @@ def expand_row(pattern, bits):
     fields = {"D": "DDD", "S": "SSS", "A": "AAA"}
     used = [k for k, f in fields.items() if f in bits]
     three_bits = ("000", "001", "010", "011", "100", "101", "110", "111")
-    # 行に含まれるフィールド（DDD / SSS / AAA）の値の組み合わせを総当たりする。
+    # 行に含まれるフィールド（DDD / SSS / AAA）の値の、すべての組み合わせを列挙する。
     # 例: "01DDDSSS" なら DDD と SSS の 8 × 8 = 64 通り。
     for choice in itertools.product(three_bits, repeat=len(used)):
         values = dict(zip(used, choice, strict=True))
@@ -194,13 +197,15 @@ def expand_row(pattern, bits):
 
 
 def spec_model():
-    """表の全行を展開して {opcode: (ニーモニック, 命令長, flow, access)} を作る（YAML 非参照）。
+    """Manual の表の全行を展開して、仕様モデル {opcode: (正準表記, 命令長, flow, access)} を作る。
+
+    YAML は見ない。`diff()` には、このうち正準表記だけを取り出した dict を渡す。
 
     Returns:
-        dict[int, tuple]: オペコードごとの (ニーモニック, 命令長, flow, access)。
+        dict[int, tuple]: opcode ごとの (正準表記, 命令長, flow, access)。
 
     Raises:
-        AssertionError: 2 つの行が同じオペコードを出した場合（書き写しの誤り）。
+        AssertionError: 2 つの行が同じ opcode を出した場合（書き写しの誤り）。
     """
     spec = {}
     for pattern, bits, length, flow, access in SPEC_ROWS:
@@ -211,10 +216,10 @@ def spec_model():
 
 
 def sut_model():
-    """SUT（i8080_opcodes.yaml）を {opcode: (ニーモニック, 命令長, flow, access)} で抽出する。
+    """SUT（i8080_opcodes.yaml）から {opcode: (正準表記, 命令長, flow, access)} を取り出す。
 
     Returns:
-        dict[int, tuple]: オペコードごとの (ニーモニック, 命令長, flow, access)。
+        dict[int, tuple]: opcode ごとの (正準表記, 命令長, flow, access)。
     """
     sut = {}
     for e in load_entries():
@@ -230,68 +235,79 @@ def sut_model():
 class TestSpecI8080(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        """仕様と SUT のモデルを作り、ニーモニックを突き合わせた結果を用意します。"""
+        """仕様モデルと SUT の dict を作り、正準表記を `diff()` で突き合わせた結果
+        （missing・extra・mismatch の 3 つのリスト）を用意します。"""
         cls.spec = spec_model()
         cls.sut = sut_model()
         mnemonic_spec = {op: v[0] for op, v in cls.spec.items()}
         mnemonic_sut = {op: v[0] for op, v in cls.sut.items()}
         cls.missing, cls.extra, cls.mismatch = diff(mnemonic_spec, mnemonic_sut)
 
-    def test_spec_covers_every_slot_but_the_undefined(self):
-        """仕様の書き写しそのものの検査: 表の行で 244 枠が埋まり、残りは未定義の 12 枠"""
+    def test_spec_covers_every_opcode_but_the_undocumented(self):
+        """仕様モデルそのものの検査: 仕様モデルには 244 個の opcode が入り、残る 12 個は
+        非公式命令で、仕様モデルには入らない。"""
         self.assertEqual(len(self.spec), 244)
-        self.assertEqual(set(range(256)) - set(self.spec), UNDEFINED)
+        self.assertEqual(set(range(256)) - set(self.spec), UNDOCUMENTED)
 
     def test_completeness(self):
-        """I1: 仕様の全 opcode が SUT に存在する。"""
+        """I1 網羅性: 仕様モデルの opcode がすべて SUT にある。"""
         self.assertEqual(
             self.missing, [], f"SUT に欠落: {[hex(o) for o in self.missing]}"
         )
 
     def test_soundness(self):
-        """I2: SUT に仕様外の余剰 opcode が無い（未定義の 12 枠を収録していない）。"""
+        """I2 健全性: SUT の opcode はすべて仕様モデルにある（非公式命令の 12 個を入れていない）。"""
         self.assertEqual(
-            self.extra, [], f"仕様に無い余剰: {[hex(o) for o in self.extra]}"
+            self.extra, [], f"仕様モデルに無い余剰: {[hex(o) for o in self.extra]}"
         )
 
     def test_mnemonic_matches(self):
-        """I4: 対応 opcode の正準ニーモニックが一致する。"""
+        """I4 正準表記の一致: 両方にある opcode の正準表記が一致する。"""
         self.assertEqual(
             self.mismatch,
             [],
             "\n".join(
-                f"  0x{op:02X}  仕様='{sp}'  実際='{su}'"
+                f"  0x{op:02X}  仕様モデル='{sp}'  SUT='{su}'"
                 for op, sp, su in self.mismatch
             ),
         )
 
     def _field_mismatches(self, index):
-        """仕様と SUT で index 番目の値が違う opcode を返す。
+        """仕様モデルと SUT で、tuple の index 番目の値が違う opcode を返す。
 
         Args:
-            index (int): モデルの値の何番目を比べるか（1 = 命令長、2 = flow、3 = access）。
+            index (int): tuple の何番目を比べるか（0 始まり。0 = 正準表記、1 = 命令長、
+                2 = flow、3 = access）。
 
         Returns:
-            list[str]: 違うオペコードごとの説明の行。
+            list[str]: 違う opcode ごとの説明の行。
         """
         return [
-            f"  0x{op:02X} {self.spec[op][0]!r}: 仕様={self.spec[op][index]!r} 実際={self.sut[op][index]!r}"
+            f"  0x{op:02X} {self.spec[op][0]!r}: 仕様モデル={self.spec[op][index]!r} SUT={self.sut[op][index]!r}"
             for op in sorted(set(self.spec) & set(self.sut))
             if self.spec[op][index] != self.sut[op][index]
         ]
 
     def test_length_matches(self):
-        """命令長（bytes）が一致する。"""
+        """命令長（YAML の `bytes`）が一致する。"""
         bad = self._field_mismatches(1)
         self.assertEqual(bad, [], "\n".join(bad))
 
     def test_flow_matches(self):
-        """flow（制御の流れ）が一致する。walk の分類はこれで決まる。"""
+        """flow（制御の流れ）が一致する。
+
+        逆アセンブラが入口から命令をたどってコードとデータを分ける処理（walk）は、
+        この値で、次にどの命令へ進むかを決める。
+        """
         bad = self._field_mismatches(2)
         self.assertEqual(bad, [], "\n".join(bad))
 
     def test_access_matches(self):
-        """access（16 ビットオペランドの向き）が一致する。disasm の equ 名の選択はこれで決まる。"""
+        """access（16 ビットオペランドの扱い。読み・書き・即値）が一致する。
+
+        逆アセンブラがアドレスに名前を付けるとき（`equ_names`）は、この値で、読み・書き・
+        即値のどの名前を使うかを決める。
+        """
         bad = self._field_mismatches(3)
         self.assertEqual(bad, [], "\n".join(bad))
 

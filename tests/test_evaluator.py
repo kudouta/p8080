@@ -6,7 +6,7 @@ from p8080.i8080 import I8080
 
 @pytest.fixture
 def reserved():
-    """8080 の予約語を渡すフィクスチャ。
+    """8080 の予約語を返すフィクスチャ。
 
     Returns:
         list[str]: `I8080().reserved`。
@@ -22,15 +22,18 @@ def evaluate_expression(
     line_num=1,
     current_address=None,
 ):
-    """評価器を作って式を評価するヘルパー。
+    """式のトークンを評価するヘルパー。
+
+    アセンブラは、ソースを 2 回に分けて読む。Pass 1 ではラベルのアドレスを集め、
+    Pass 2 では、集めたアドレスを使って値を決める。
 
     Args:
-        tokens (list[str]): 評価するトークン。
+        tokens (list[str]): 式のトークン。
         reserved (list[str]): 予約語（`reserved` フィクスチャ）。
-        address_map (dict | None): Pass 2 のラベルの対応。None なら Pass 1 として評価する。
+        address_map (dict | None): Pass 2 のラベルとアドレスの対応。None なら Pass 1。
         defined_labels_pass1 (set | None): Pass 1 で定義済みのラベル。
-        line_num (int): エラーメッセージに出す行番号。
-        current_address (int | None): `$` の値。
+        line_num (int): エラーメッセージに含める行番号。
+        current_address (int | None): `$`（その行の現在のアドレス）の値。
 
     Returns:
         int | None: 式の値。トークンが空なら None。
@@ -121,7 +124,7 @@ def test_double_quote_char_literal(reserved):
 
 # Label evaluation
 def test_pass1_evaluation_with_defined_label(reserved):
-    # Pass 1では、ラベルは0として解決されるべき
+    # Pass 1 では、定義済みのラベルは 0 として扱われる
     defined_labels = {"MY_LABEL"}
     assert (
         evaluate_expression(["MY_LABEL"], reserved, defined_labels_pass1=defined_labels)
@@ -129,14 +132,30 @@ def test_pass1_evaluation_with_defined_label(reserved):
     )
 
 
-def test_pass1_evaluation_with_expression(reserved):
-    defined_labels = {"MY_LABEL"}
-    assert (
+@pytest.mark.parametrize(
+    "tokens",
+    [
+        ["MY_LABEL", "+", "5"],
+        ["MY_LABEL", "-", "0x1F0"],
+        ["0x40", "/", "MY_LABEL"],
+        ["0x40", "%", "MY_LABEL"],
+        ["1", "<<", "MY_LABEL", "-", "1"],
+    ],
+)
+def test_pass1_expression_with_label_is_a_placeholder(reserved, tokens):
+    """ラベルを含む式は、Pass 1 では計算せずに仮の 0 を返す。"""
+    assert evaluate_expression(tokens, reserved, defined_labels_pass1={"MY_LABEL"}) == 0
+
+
+def test_pass1_expression_with_label_still_checks_syntax_and_symbols(reserved):
+    """値は計算しなくても、文法と未定義シンボルは Pass 1 で調べる。"""
+    labels = {"MY_LABEL"}
+    with pytest.raises(ValueError, match="Undefined symbol 'OTHER'"):
         evaluate_expression(
-            ["MY_LABEL", "+", "5"], reserved, defined_labels_pass1=defined_labels
+            ["MY_LABEL", "+", "OTHER"], reserved, defined_labels_pass1=labels
         )
-        == 5
-    )
+    with pytest.raises(ValueError, match="Unexpected end of expression"):
+        evaluate_expression(["MY_LABEL", "+"], reserved, defined_labels_pass1=labels)
 
 
 def test_pass2_evaluation_with_defined_label(reserved):
@@ -160,6 +179,19 @@ def test_pass2_evaluation_with_expression(reserved):
 def test_error_division_by_zero(reserved):
     with pytest.raises(ValueError, match="Division by zero"):
         evaluate_expression(["10", "/", "0"], reserved)
+
+
+def test_error_modulo_by_zero(reserved):
+    """`%` の右辺が 0 のときも、`/` と同じエラーになる。"""
+    with pytest.raises(ValueError, match="Division by zero in expression on line"):
+        evaluate_expression(["10", "%", "0"], reserved)
+
+
+@pytest.mark.parametrize("op", ["<<", ">>"])
+def test_error_negative_shift(reserved, op):
+    """シフトの右辺が負のときは、行番号付きのエラーになる。"""
+    with pytest.raises(ValueError, match="Negative shift count in expression on line"):
+        evaluate_expression(["1", op, "-", "1"], reserved)
 
 
 def test_error_mismatched_parentheses(reserved):
@@ -197,8 +229,9 @@ def test_error_long_char_literal(reserved):
 def test_error_empty_char_literal(reserved, token):
     """空の文字リテラルは、行番号付きの ValueError になる。
 
-    以前は長さが 2 を超えるかだけを見ていたため、1 文字目を読もうとして
-    IndexError になり、CLI では行番号の無い 1 行で止まっていた（pz80 1590179）。
+    以前は、引用符を含めた長さが 2 を超えるかだけを見ていた。そのため、空の文字リテラル
+    では 1 文字目を読もうとして IndexError になり、CLI では行番号の無いエラーメッセージ
+    だけが表示されていた。
     """
     with pytest.raises(
         ValueError,
@@ -276,12 +309,12 @@ def test_operator_precedence_and_over_or(reserved):
 
 
 def test_operator_precedence_add_over_shift(reserved):
-    # C言語準拠: shift < add  ->  1 + 1 << 3 = (1+1) << 3 = 16
+    # C 言語と同じく、シフトは加算より優先順位が低い  ->  1 + 1 << 3 = (1+1) << 3 = 16
     assert evaluate_expression(["1", "+", "1", "<<", "3"], reserved) == 16
 
 
 def test_operator_precedence_shift_parenthesized(reserved):
-    # 括弧で明示: 1 + (1 << 3) = 1 + 8 = 9
+    # 括弧で順序を指定する: 1 + (1 << 3) = 1 + 8 = 9
     assert evaluate_expression(["1", "+", "(", "1", "<<", "3", ")"], reserved) == 9
 
 
@@ -346,17 +379,17 @@ def test_unary_not(reserved, tokens, expected):
 @pytest.mark.parametrize(
     ("tokens", "expected", "reason"),
     [
-        (["1", "|", "0", "==", "0"], 1, "== は | より高い -> 1|(0==0)"),
-        (["2", "+", "3", ">", "4"], 1, "+ は > より高い -> (2+3)>4"),
-        (["1", "<<", "2", "==", "4"], 1, "<< は == より高い -> (1<<2)==4"),
-        (["1", "&&", "0", "||", "1"], 1, "&& は || より高い -> (1&&0)||1"),
-        (["3", ">", "2", "&&", "2", ">", "1"], 1, "> は && より高い"),
-        (["1", "|", "2", "&", "3"], 3, "& は | より高い -> 1|(2&3)"),
-        (["1", "==", "1", "&", "1"], 1, "== は & より高い -> (1==1)&1"),
+        (["1", "|", "0", "==", "0"], 1, "== は | より優先順位が高い -> 1|(0==0)"),
+        (["2", "+", "3", ">", "4"], 1, "+ は > より優先順位が高い -> (2+3)>4"),
+        (["1", "<<", "2", "==", "4"], 1, "<< は == より優先順位が高い -> (1<<2)==4"),
+        (["1", "&&", "0", "||", "1"], 1, "&& は || より優先順位が高い -> (1&&0)||1"),
+        (["3", ">", "2", "&&", "2", ">", "1"], 1, "> は && より優先順位が高い"),
+        (["1", "|", "2", "&", "3"], 3, "& は | より優先順位が高い -> 1|(2&3)"),
+        (["1", "==", "1", "&", "1"], 1, "== は & より優先順位が高い -> (1==1)&1"),
     ],
 )
 def test_c_operator_precedence(reserved, tokens, expected, reason):
-    """C言語準拠の優先順位で解釈される"""
+    """演算子は C 言語と同じ優先順位で解釈される。"""
     assert evaluate_expression(tokens, reserved) == expected, reason
 
 

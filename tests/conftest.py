@@ -1,14 +1,14 @@
-"""pytest の共通設定。
+"""pytest の共通設定。リポジトリの直下にある `.p8080-test.env` から実 ROM の場所を読む。
 
-作業用のリポジトリでは、手元の `.p8080-test.env` から実 ROM の場所を読む。テストの
-モジュールは import するときに環境変数を読むので、それより先に読み込まれるここで
-環境変数を入れる。既に設定されている環境変数が優先する。ファイルが無ければ何もしない
-（CI と ROM を持たない環境では、これまでどおり実 ROM のテストは skip）。
+テストモジュールは import するときに環境変数を読む。conftest.py はテストモジュールより
+先に読み込まれるため、ここで環境変数を設定する。既に設定されている値は上書きしない。
+`.p8080-test.env` が無ければ何もしない（CI や ROM を持たない環境では、実 ROM のテストは
+スキップされる）。
 
-**このファイルは公開用のリポジトリにも写す。** 公開側には実 ROM のマニフェスト
-（`rom_cases.py`）が無いので、それが同じ場所にあるときだけ実 ROM の設定を読み、無ければ
-何も読まず、実行の冒頭にも何も出さない。公開版と作業版にファイルを分けないのは、
-二重に持つと片方だけを直す取りこぼしが起きるため（2026-12-05、pz80 と同じ形）。
+**実 ROM のテストの設定（`rom_cases.py`）が無くても動く。** 公開リポジトリには
+テストの一部だけを入れていて、実 ROM のテストとその設定は入っていない。公開リポジトリでは
+設定ファイルを読まず、pytest の冒頭にも何も表示しない。conftest.py を 2 つの版に分けずに
+済むよう、`rom_cases.py` の有無で処理を分ける。
 """
 
 import os
@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-# srcディレクトリをパスに追加（パッケージ未インストール時の開発用）。公開側でも、
-# 写した src が試されるように先頭に入れる
+# src ディレクトリを `sys.path` の先頭に追加する（パッケージをインストールしていない
+# 開発環境用）。インストール済みの p8080 より、このリポジトリの src が優先して import される
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -27,19 +27,22 @@ from p8080.disasm import Disasm  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# 実 ROM のテストの設定。公開リポジトリには無い（冒頭の docstring を参照）
 if (Path(__file__).parent / "rom_cases.py").is_file():
     from rom_cases import ENV_FILE, ENV_VAR, load_env_file
 
     _FROM_FILE = load_env_file(ROOT / ENV_FILE, os.environ)
 
     def pytest_report_header(config):
-        """実 ROM のテストがどこを読むか（どこから設定されたか）を、実行の冒頭に出す。
+        """実 ROM のキャッシュの場所と、それを設定ファイルと環境変数のどちらから読んだかを、
+        pytest の冒頭に表示する。
 
         Args:
             config (pytest.Config): pytest の設定（使わない）。
 
         Returns:
-            list[str]: 冒頭に出す行。
+            list[str]: 表示する 1 行。例: `P8080_ROM_DIR: <場所>  (from .p8080-test.env)`。
+                設定が無ければ `(not set)` と表示する。
         """
         value = os.environ.get(ENV_VAR)
         if value is None:
@@ -50,19 +53,19 @@ if (Path(__file__).parent / "rom_cases.py").is_file():
 
 @pytest.fixture
 def assembler():
-    """新しいアセンブラを渡すフィクスチャ。
+    """新しい `Asm` を返すフィクスチャ。
 
     Returns:
-        Asm: 何もアセンブルしていない `Asm`。
+        Asm: テストごとに新しく作ったアセンブラ。
     """
     return Asm()
 
 
 @pytest.fixture
 def disassembler():
-    """新しい逆アセンブラを渡すフィクスチャ。
+    """新しい `Disasm` を返すフィクスチャ。
 
     Returns:
-        Disasm: 設定をしていない `Disasm`。
+        Disasm: テストごとに新しく作った逆アセンブラ。
     """
     return Disasm()

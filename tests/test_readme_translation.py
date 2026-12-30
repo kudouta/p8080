@@ -1,13 +1,14 @@
-"""README.md と英語版 README.en.md がそろっていることの検査。
+"""README.md と英語版 README.en.md の構成が対応していることの検査。
 
-2026-10-07、英語圏の読者の入口として README だけを英訳した（guide は日本語のまま。
-pz80 d91d1b6 と同じ形）。2 つのファイルを手で同期するので、片方だけを直す取りこぼしが
-起きやすい。
+2026-10-07、英語圏の読者向けに、文書の中では README だけを英訳した（`guide/` の文書は
+日本語のまま）。2 つのファイルを手作業で同期するので、一方だけを更新する誤りが起きやすい。
 
-文面の訳が古くなったことは機械では分からないので、**形がそろっていること**を見る。
+訳文が古くなったかどうかは自動では判定できないため、**構成が対応しているか**を検査する。
 
-* マーカー（`public:add` / `public:cut` / `check:run` など）の並び
-* コード例（言語とコメントを除いた中身）
+* マーカーの並び。マーカーは README の中の HTML コメントで、公開する範囲を示すもの
+  （`public:add` は公開版にだけ入れる部分、`public:cut` は公開版から除く部分）や、
+  自動で実行するコード例を示す `check:run` など
+* コード例（言語指定とコメントを除いた中身）
 * リンク先の並び（言語を切り替えるリンクは除く）
 * 見出しの数
 """
@@ -38,14 +39,14 @@ def _read(path):
 
 
 def _code(body, lang):
-    """コード例からコメントと空行を除いた行を返す（コメントは訳すので比べない）。
+    """コード例からコメントと空行を除いた行を返す（コメントは翻訳されるため比較しない）。
 
     Args:
         body (str): コードブロックの中身。
         lang (str): コードブロックの言語（`bash` / `python` など）。
 
     Returns:
-        list[str]: 比べる行。`bash` と `python` は `#` 以降、`asm` は `;` 以降を落とす。
+        list[str]: 比べる行。`bash` と `python` は `#` 以降、`asm` は `;` 以降を除く。
     """
     mark = ";" if lang == "asm" else "#"
     out = []
@@ -73,28 +74,28 @@ def _links(text):
 
 
 def test_markers_are_in_the_same_order():
-    """公開用の印と実行の印が同じ並び（公開側の内容と検査されるコード例がそろう）"""
+    """マーカーが同じ順に並ぶ（公開リポジトリに入る内容と、実行するコード例が対応する）。"""
     assert _RE_MARKER.findall(_read(EN)) == _RE_MARKER.findall(_read(JA))
 
 
 def test_code_examples_are_the_same():
-    """コード例は言語と中身（コメントを除く）が同じ"""
+    """コード例の言語と中身（コメントを除く）が同じである。"""
     ja = [(lang, _code(body, lang)) for lang, body in _RE_BLOCK.findall(_read(JA))]
     en = [(lang, _code(body, lang)) for lang, body in _RE_BLOCK.findall(_read(EN))]
     assert en == ja
 
 
 def test_links_point_to_the_same_places():
-    """リンク先が同じ並び（guide へのリンクの付け忘れ・付け違いを見る）"""
+    """リンク先が同じ順に並ぶ（`guide/` へのリンクの付け忘れや付け違いを検出する）。"""
     assert _links(_read(EN)) == _links(_read(JA))
 
 
 def test_headings_are_the_same_in_number():
-    """見出しの数が同じ（節の足し忘れを見る）"""
+    """見出しの数が同じである（節の追加し忘れを検出する。見出しの対応までは見ない）。"""
     assert len(_RE_HEADING.findall(_read(EN))) == len(_RE_HEADING.findall(_read(JA)))
 
 
 def test_each_links_to_the_other():
-    """どちらも、もう一方の言語へのリンクを先頭に持つ"""
+    """どちらの README も、冒頭にもう一方の言語版へのリンクがある。"""
     assert _read(JA).startswith("[English](README.en.md)")
     assert _read(EN).startswith("English | [日本語](README.md)")
